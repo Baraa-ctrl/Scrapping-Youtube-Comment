@@ -1,13 +1,9 @@
-import json
 import pandas as pd
 from yt_dlp import YoutubeDL
-from transformers import pipeline
 
-# 1. LINK VIDEO YOUTUBE INDONESIA VS MOZAMBIQUE
-video_url = "https://youtu.be/c0jEgOi6HEM?si=Nm2RJUzPeTI-yAcN"
+video_url = "https://youtu.be/ivkTlH_64Us?si=a5iH1552V9CiFm2U"
 
 print("=== 1. Mengambil Komentar YouTube ===")
-# Konfigurasi yt-dlp untuk mengambil komentar saja
 ydl_opts = {
     'getcomments': True,
     'skip_download': True,
@@ -19,7 +15,6 @@ comments_list = []
 with YoutubeDL(ydl_opts) as ydl:
     try:
         info = ydl.extract_info(video_url, download=False)
-        # Mengambil data komentar dari hasil ekstrak
         if 'comments' in info:
             for comment in info['comments']:
                 comments_list.append({
@@ -30,51 +25,57 @@ with YoutubeDL(ydl_opts) as ydl:
     except Exception as e:
         print(f"Gagal mengambil komentar: {e}")
 
-# Jika komentar kosong atau dinonaktifkan
 if not comments_list:
     print("Tidak ada komentar yang bisa diambil. Program dihentikan.")
     exit()
 
-# Ubah ke Dataframe Pandas agar rapi
 df = pd.DataFrame(comments_list)
 
-print("\n=== 2. Memuat Model NLP (IndoBERT Sentiment) ===")
-# Menggunakan model IndoBERT yang sudah di-fine-tune untuk analisis sentimen Bahasa Indonesia
-# Label biasanya: LABEL_0 (Negatif/Kontra), LABEL_1 (Netral), LABEL_2 (Positif/Pro)
-pretrained_model = "wongbanyumas/indobert-sentiment-analysis"
-nlp_sentiment = pipeline("sentiment-analysis", model=pretrained_model, tokenizer=pretrained_model)
+print("\n=== 2. Menganalisis Sentimen ===")
 
-# Pemetaan label agar mudah dibaca
-label_mapping = {
-    'LABEL_0': 'Kontra (Negatif)',
-    'LABEL_1': 'Netral',
-    'LABEL_2': 'Pro (Positif)'
-}
+kata_pro = [
+    'menyala', 'mantap', 'bagus', 'menang', 'gokil', 'keren', 'top', 'gg', 'ggwp',
+    'paes', 'kelas', 'king', 'natan', 'kevin', 'diks', 'hertman', 'herdman', 'timnas',
+    'garuda', 'jos', 'gool', 'gol', 'sikat', 'apik', 'idola', 'luar biasa', 'semangat', 'bangga'
+]
 
-print("\n=== 3. Menganalisis Sentimen Komentar ===")
-sentimen_hasil = []
+kata_kontra = [
+    'kecewa', 'jelek', 'lemah', 'kalah', 'buruk', 'rugi', 'wasit', 'blunder', 'mis',
+    'lelet', 'lambat', 'parah', 'gagal', 'kurang', 'sapu', 'tidak sempurna', 'bahaya',
+    'kocar', 'kacir', 'emosi', 'payah', 'goblok', 'tolol', 'bego', 'ampun', 'hancur'
+]
 
-for text in df['Komentar']:
-    # Potong teks jika terlalu panjang (maksimal 512 karakter untuk BERT)
-    truncated_text = text[:512]
-    try:
-        result = nlp_sentiment(truncated_text)[0]
-        label_mentah = result['label']
-        label_bersih = label_mapping.get(label_mentah, "Tidak Diketahui")
-    except:
-        label_bersih = "Netral" # Default jika terjadi error pembacaan karakter emoti/bahasa keras
-        
-    sentimen_hasil.append(label_bersih)
+# Fungsi untuk mengecek setiap kalimat komentar
+def hitung_sentimen(teks):
+    if not teks:
+        return "Netral"
+    
+    teks_lower = str(teks).lower()    
+    skor_pro = sum(1 for kata in kata_pro if kata in teks_lower)
+    skor_kontra = sum(1 for kata in kata_kontra if kata in teks_lower)
+    
+    if skor_pro > skor_kontra:
+        return "Pro (Positif)"
+    elif skor_kontra > skor_pro:
+        return "Kontra (Negatif)"
+    else:
+        return "Netral"
 
-# Masukkan hasil analisis ke dalam DataFrame
-df['Analisis Sentimen'] = sentimen_hasil
+df['Analisis Sentimen'] = df['Komentar'].apply(hitung_sentimen)
 
-print("\n=== 4. Hasil Rekapitulasi Analisis ===")
-# Menghitung total pro, kontra, dan netral
+print("\n=== 3. Hasil & Persentase Analisis ===")
 rekap_sentimen = df['Analisis Sentimen'].value_counts()
-print(rekap_sentimen.to_string())
+total_komentar = len(df)
 
-# 5. Menyimpan Hasil ke File Excel
+print(f"Total Komentar yang Dianalisis: {total_komentar}")
+print("-" * 45)
+
+for sentimen, jumlah in rekap_sentimen.items():
+    persentase = (jumlah / total_komentar) * 100
+    print(f"{sentimen:<18}: {jumlah:<4} komentar ({persentase:.2f}%)")
+
+print("-" * 45)
+
 output_filename = "hasil_analisis_komentar_timnas.xlsx"
 df.to_excel(output_filename, index=False)
 print(f"\n[SUKSES] Detail data per user telah disimpan ke dalam file: '{output_filename}'")
