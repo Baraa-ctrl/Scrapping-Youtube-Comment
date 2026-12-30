@@ -3,3 +3,5 @@ yt-dlp
 pandas
 wordcloud
 matplotlib
+transformers
+torch

@@ -9,20 +9,19 @@ import io
 import base64
 import re
 from collections import Counter
+from transformers import pipeline
 
 app = Flask(__name__)
 
-kata_pro = [
-    'menyala', 'mantap', 'bagus', 'menang', 'gokil', 'keren', 'top', 'gg', 'ggwp',
-    'paes', 'kelas', 'king', 'natan', 'kevin', 'diks', 'hertman', 'herdman', 'timnas',
-    'garuda', 'jos', 'gool', 'gol', 'sikat', 'apik', 'idola', 'luar biasa', 'semangat', 'bangga'
-]
-
-kata_kontra = [
-    'kecewa', 'jelek', 'lemah', 'kalah', 'buruk', 'rugi', 'wasit', 'blunder', 'mis',
-    'lelet', 'lambat', 'parah', 'gagal', 'kurang', 'sapu', 'tidak sempurna', 'bahaya',
-    'kocar', 'kacir', 'emosi', 'payah', 'goblok', 'tolol', 'bego', 'ampun', 'hancur'
-]
+# Initialize the HuggingFace Pipeline globally so it's loaded only once
+print("Loading IndoBERT Sentiment Model. This might take a while...")
+sentiment_pipeline = pipeline(
+    "text-classification", 
+    model="mdhugol/indonesia-bert-sentiment-classification",
+    truncation=True,
+    max_length=512
+)
+print("Model loaded successfully!")
 
 stopwords = set([
     'di', 'ke', 'dari', 'yang', 'dan', 'atau', 'untuk', 'dengan', 'ada', 'itu', 'ini', 'aku', 'saya', 'dia', 'kita',
@@ -32,19 +31,27 @@ stopwords = set([
     'bahkan', 'malah', 'lagipula', 'karena', 'sebab', 'sehingga', 'sampai', 'maka'
 ])
 
-def hitung_sentimen(teks):
-    if not teks:
-        return "Netral"
-    teks_lower = str(teks).lower()    
-    skor_pro = sum(1 for kata in kata_pro if kata in teks_lower)
-    skor_kontra = sum(1 for kata in kata_kontra if kata in teks_lower)
+def map_label(label):
+    label = str(label).lower()
+    if 'pos' in label or label == 'label_2': 
+        return 'Positif'
+    elif 'neg' in label or label == 'label_0': 
+        return 'Negatif'
+    else: 
+        return 'Netral'
+
+def hitung_sentimen_batch(teks_list):
+    # Filter empty texts
+    valid_texts = [str(t) if str(t).strip() else "Kosong" for t in teks_list]
     
-    if skor_pro > skor_kontra:
-        return "Positif"
-    elif skor_kontra > skor_pro:
-        return "Negatif"
-    else:
-        return "Netral"
+    # Process using HuggingFace pipeline in batch (faster)
+    try:
+        results = sentiment_pipeline(valid_texts)
+        # map to Positif/Netral/Negatif
+        return [map_label(res['label']) for res in results]
+    except Exception as e:
+        print(f"Model Error: {e}")
+        return ["Netral"] * len(teks_list)
 
 def generate_wordcloud(text, colormap):
     if not text.strip():
@@ -93,7 +100,8 @@ def analyze():
         with YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             if 'comments' in info:
-                for comment in info['comments']:
+                # Limit to top 100 comments to avoid long inference time
+                for comment in info['comments'][:100]:
                     comments_list.append({
                         'Komentar': comment.get('text', '')
                     })
@@ -104,7 +112,9 @@ def analyze():
         return jsonify({'error': 'No comments found'}), 404
 
     df = pd.DataFrame(comments_list)
-    df['Analisis Sentimen'] = df['Komentar'].apply(hitung_sentimen)
+    
+    # Run sentiment analysis on all comments at once
+    df['Analisis Sentimen'] = hitung_sentimen_batch(df['Komentar'].tolist())
 
     counts = df['Analisis Sentimen'].value_counts()
     total = len(df)
